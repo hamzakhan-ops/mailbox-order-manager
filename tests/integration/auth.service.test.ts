@@ -53,6 +53,41 @@ describe("auth service", () => {
     ).rejects.toBeInstanceOf(RateLimitedError);
   });
 
+  it("caps a burst of parallel guesses at the limit (no check-then-act race)", async () => {
+    const results = await Promise.allSettled(
+      Array.from({ length: 10 }, (_, i) =>
+        auth.login({ email: "alice@test.dev", password: `guess-${i}` }, ip),
+      ),
+    );
+    const reasons = results.map((r) => (r.status === "rejected" ? r.reason : r.value));
+    // Only 3 attempts (the limit) ever reach bcrypt; the other 7 are refused up front.
+    expect(reasons.filter((e) => e instanceof InvalidCredentialsError)).toHaveLength(3);
+    expect(reasons.filter((e) => e instanceof RateLimitedError)).toHaveLength(7);
+  });
+
+  it("successful logins give their attempt back (shared office IP is not locked out)", async () => {
+    const tightIp = createAuthService({
+      accountLimiter: createFixedWindowLimiter({ limit: 3, windowMs: 60_000 }),
+      ipLimiter: createFixedWindowLimiter({ limit: 3, windowMs: 60_000 }),
+      now: () => now,
+    });
+    for (let i = 0; i < 6; i++) {
+      await expect(
+        tightIp.login({ email: "alice@test.dev", password: PASSWORD }, ip),
+      ).resolves.toBeDefined();
+    }
+  });
+
+  it("revokes the previous session when logging in again", async () => {
+    const first = await auth.login({ email: "alice@test.dev", password: PASSWORD }, ip);
+    const second = await auth.login(
+      { email: "alice@test.dev", password: PASSWORD },
+      { ...ip, previousToken: first.token },
+    );
+    expect(await auth.resolveSession(first.token)).toBeNull();
+    expect(await auth.resolveSession(second.token)).toMatchObject({ email: "alice@test.dev" });
+  });
+
   it("resolves a valid session and rejects unknown or expired ones", async () => {
     const { token } = await auth.login({ email: "alice@test.dev", password: PASSWORD }, ip);
     expect(await auth.resolveSession(token)).toMatchObject({ email: "alice@test.dev" });
