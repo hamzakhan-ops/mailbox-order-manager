@@ -10,6 +10,7 @@ import { getDb } from "@/server/db";
 import {
   createOrder,
   getOrder,
+  getStatusCounts,
   listAllOrders,
   listOrders,
   retryOrder,
@@ -141,6 +142,17 @@ describe("order access control (integration)", () => {
   it("forbids customers from the admin list", async () => {
     await expect(listAllOrders(alice, {})).rejects.toBeInstanceOf(ForbiddenError);
     expect((await listAllOrders(admin, {})).total).toBe(2);
+  });
+
+  it("counts orders per status for admins only, respecting the provider filter", async () => {
+    await expect(getStatusCounts(alice, {})).rejects.toBeInstanceOf(ForbiddenError);
+    expect(await getStatusCounts(admin, {})).toEqual({
+      PENDING: 2,
+      PROVISIONING: 0,
+      ACTIVE: 0,
+      FAILED: 0,
+    });
+    expect((await getStatusCounts(admin, { provider: "microsoft" })).PENDING).toBe(0);
   });
 
   it("filters and paginates the admin list", async () => {

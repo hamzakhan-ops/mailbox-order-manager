@@ -208,6 +208,16 @@ export async function listAllOrders(actor: Actor, rawQuery: unknown): Promise<Pa
   return listOrders(actor, rawQuery);
 }
 
+/** Admin console: orders per status (for the filter tabs), respecting the provider filter. */
+export async function getStatusCounts(
+  actor: Actor,
+  rawQuery: unknown,
+): Promise<Record<OrderStatus, number>> {
+  assertAdmin(actor);
+  const { provider } = orderListQuerySchema.parse(rawQuery);
+  return orderRepo.countByStatus(provider);
+}
+
 /** A customer asking for someone else's order gets NotFound, never Forbidden. */
 export async function getOrder(actor: Actor, rawId: string): Promise<OrderDetail> {
   const id = parseOrderId(rawId);
