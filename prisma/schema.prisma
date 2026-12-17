@@ -1,0 +1,145 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  CUSTOMER
+  ADMIN
+}
+
+enum Provider {
+  GOOGLE
+  MICROSOFT
+}
+
+/// PENDING -> PROVISIONING -> ACTIVE | FAILED, and FAILED -> PENDING (admin retry).
+/// Allowed transitions live in src/server/domain/order-state-machine.ts.
+enum OrderStatus {
+  PENDING
+  PROVISIONING
+  ACTIVE
+  FAILED
+}
+
+enum MailboxStatus {
+  PENDING
+  PROVISIONING
+  ACTIVE
+  FAILED
+}
+
+enum ActorType {
+  USER
+  WORKER
+  SYSTEM
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique @db.VarChar(254)
+  name         String   @db.VarChar(100)
+  passwordHash String   @map("password_hash")
+  role         Role     @default(CUSTOMER)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  orders      Order[]
+  sessions    Session[]
+  auditEvents OrderAuditLog[]
+
+  @@map("users")
+}
+
+/// Opaque session. Only a SHA-256 of the cookie token is stored, so a DB leak
+/// does not leak usable sessions.
+model Session {
+  id        String   @id @default(uuid()) @db.Uuid
+  tokenHash String   @unique @map("token_hash") @db.Char(64)
+  userId    String   @map("user_id") @db.Uuid
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model Order {
+  id             String      @id @default(uuid()) @db.Uuid
+  userId         String      @map("user_id") @db.Uuid
+  domain         String      @db.VarChar(253)
+  provider       Provider
+  /// 1..50, also enforced by a CHECK constraint in the migration
+  mailboxCount   Int         @map("mailbox_count")
+  status         OrderStatus @default(PENDING)
+  /// Client-supplied key; unique per customer so a replayed request returns the same order
+  idempotencyKey String      @map("idempotency_key") @db.VarChar(255)
+  /// SHA-256 of the normalized request body; same key + different body is rejected (409)
+  requestHash    String      @map("request_hash") @db.Char(64)
+  /// Number of provisioning attempts started (incremented on each PENDING -> PROVISIONING)
+  attempt        Int         @default(0)
+  /// Worker lease: set while PROVISIONING, cleared when the order leaves PROVISIONING
+  lockedBy       String?     @map("locked_by") @db.VarChar(100)
+  leaseExpiresAt DateTime?   @map("lease_expires_at") @db.Timestamptz(3)
+  lastError      String?     @map("last_error") @db.VarChar(1000)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user      User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  mailboxes Mailbox[]
+  auditLogs OrderAuditLog[]
+
+  @@unique([userId, idempotencyKey])
+  @@index([status, createdAt])
+  @@index([provider, createdAt])
+  @@index([userId, createdAt])
+  @@index([status, leaseExpiresAt])
+  @@map("orders")
+}
+
+model Mailbox {
+  id         String        @id @default(uuid()) @db.Uuid
+  orderId    String        @map("order_id") @db.Uuid
+  address    String        @db.VarChar(320)
+  status     MailboxStatus @default(PENDING)
+  /// Id returned by the provider once created
+  externalId String?       @map("external_id") @db.VarChar(255)
+  error      String?       @db.VarChar(500)
+  attempts   Int           @default(0)
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, address])
+  @@index([orderId, status])
+  @@map("mailboxes")
+}
+
+/// Append-only: one row per order status transition (including creation, fromStatus = null).
+model OrderAuditLog {
+  id          String       @id @default(uuid()) @db.Uuid
+  orderId     String       @map("order_id") @db.Uuid
+  fromStatus  OrderStatus? @map("from_status")
+  toStatus    OrderStatus  @map("to_status")
+  actorType   ActorType    @map("actor_type")
+  /// Set when actorType = USER
+  actorUserId String?      @map("actor_user_id") @db.Uuid
+  /// Set when actorType = WORKER (worker instance id)
+  workerId    String?      @map("worker_id") @db.VarChar(100)
+  reason      String       @db.VarChar(500)
+  metadata    Json?
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  order     Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  actorUser User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, createdAt])
+  @@map("order_audit_logs")
+}

@@ -25,6 +25,7 @@ _(filled in as the work progresses)_
 _Only real incidents from this session._
 
 ### 3.1 Installed a Prisma release candidate without noticing (task 1)
+
 - **What happened:** Claude ran `npm install -D prisma` without a version. npm's `latest` dist-tag for
   `prisma` points at `8.0.0-rc.43`, while `@prisma/client` resolved to `7.10.1`. A mismatched CLI and client
   generate a broken client.
@@ -33,6 +34,7 @@ _Only real incidents from this session._
 - **Lesson → CLAUDE.md rule:** pin exact versions for code generators and check `npm ls` after every install.
 
 ### 3.2 Assumed the Next.js it knows (task 1)
+
 - **What happened:** the scaffold generated Next.js 16.5 with `cacheComponents: true`. Under that flag,
   reading `cookies()` outside `<Suspense>` is a build error, and every page here reads the session.
   Claude's default patterns (read the session at the top of a layout) would have failed the build.
