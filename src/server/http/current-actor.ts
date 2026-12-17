@@ -41,3 +41,10 @@ export async function requirePageAdmin(): Promise<Actor> {
   if (!isAdmin(actor)) notFound();
   return actor;
 }
+
+/** Customer-only pages (ordering): admins are sent to their console instead. */
+export async function requirePageCustomer(): Promise<Actor> {
+  const actor = await requirePageActor();
+  if (isAdmin(actor)) redirect("/admin/orders");
+  return actor;
+}
