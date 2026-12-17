@@ -1,7 +1,9 @@
-export default function Home() {
-  return (
-    <main className="flex flex-1 items-center justify-center p-8">
-      <h1 className="text-xl font-semibold">Mailbox Order Manager</h1>
-    </main>
-  );
+import { redirect } from "next/navigation";
+import { isAdmin } from "@/server/domain/actor";
+import { requirePageActor } from "@/server/http/current-actor";
+
+/** Entry point: send each role to its home. */
+export default async function Home() {
+  const actor = await requirePageActor();
+  redirect(isAdmin(actor) ? "/admin/orders" : "/orders");
 }
