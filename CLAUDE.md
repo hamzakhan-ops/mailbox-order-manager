@@ -2,12 +2,16 @@
 
 Guidance for Claude Code when working in this repository.
 
+@AGENTS.md — Next.js 16 ships breaking changes; read `node_modules/next/dist/docs/` before using a Next API.
+
 ## What this is
+
 Internal tool for selling pre-warmed Google / Microsoft mailboxes. Customers create orders,
 a background worker provisions mailboxes through a provider abstraction, admins monitor and
 retry failed orders. Next.js App Router + strict TypeScript + PostgreSQL (Prisma).
 
 ## Commands
+
 - `docker compose up -d` — start Postgres (port 5432)
 - `npm run dev` — Next.js app on http://localhost:3000
 - `npm run worker` — background provisioning worker (separate process)
@@ -16,6 +20,7 @@ retry failed orders. Next.js App Router + strict TypeScript + PostgreSQL (Prisma
 - `npm run typecheck` · `npm run lint`
 
 ## Architecture rules (non-negotiable)
+
 1. **Layers:** `app/` (routes, pages, components) → `server/services` → `server/repositories` → Prisma.
    - Route handlers only: authenticate, parse/validate input, call one service, map the result.
    - Components never import Prisma or repositories. Server components call services.
@@ -31,6 +36,7 @@ retry failed orders. Next.js App Router + strict TypeScript + PostgreSQL (Prisma
    outside DB transactions; mailboxes already `ACTIVE` are never re-provisioned.
 
 ## Conventions
+
 - Strict TS: no `any`, no non-null `!` unless justified in a comment.
 - Files: kebab-case. Services export plain functions grouped per module.
 - Tests: unit tests in `tests/unit`, DB tests in `tests/integration` (real Postgres, `DATABASE_URL_TEST`).
@@ -38,6 +44,7 @@ retry failed orders. Next.js App Router + strict TypeScript + PostgreSQL (Prisma
 - Never commit `.env` or the task PDF.
 
 ## Review checklist before each PR
+
 - [ ] No business logic in `route.ts` or components
 - [ ] Every query that returns customer data is scoped by actor
 - [ ] Typecheck, lint and tests pass
