@@ -7,7 +7,13 @@ import {
   NotFoundError,
 } from "@/server/domain/errors";
 import { getDb } from "@/server/db";
-import { createOrder, getOrder, listOrders, retryOrder } from "@/server/services/order.service";
+import {
+  createOrder,
+  getOrder,
+  listAllOrders,
+  listOrders,
+  retryOrder,
+} from "@/server/services/order.service";
 import { createUser, resetDb } from "./helpers";
 
 const toActor = (u: { id: string; email: string; name: string; role: Actor["role"] }): Actor => ({
@@ -130,6 +136,11 @@ describe("order access control (integration)", () => {
     const all = await listOrders(admin, {});
     expect(all.total).toBe(2);
     expect(all.items[0]?.customer).not.toBeNull();
+  });
+
+  it("forbids customers from the admin list", async () => {
+    await expect(listAllOrders(alice, {})).rejects.toBeInstanceOf(ForbiddenError);
+    expect((await listAllOrders(admin, {})).total).toBe(2);
   });
 
   it("filters and paginates the admin list", async () => {
