@@ -43,6 +43,25 @@ _Only real incidents from this session._
 - **Fix / decision:** Cache Components disabled on purpose (per-user, live data), documented in ARCHITECTURE.md.
   Also `middleware.ts` is now `proxy.ts` in Next 16.
 
+### 3.3 A worker test that assumed concurrent calls arrive in order (task 6)
+
+- **What happened:** the lifecycle test asserted that provider calls arrived in address order
+  (`mailbox-01`, `-02`, `-03`). The worker provisions mailboxes with concurrency 3, and each call starts
+  only after its own `startMailbox` DB write returns, so the order is not deterministic. It passed locally by luck
+  and failed in CI.
+- **How it was caught:** CI on PR #6 (the integration job runs against a real Postgres service).
+- **Fix:** compare the set of provisioned addresses (sorted), not the call order. The worker code was right;
+  the test encoded an assumption the design deliberately does not make.
+
+### 3.4 Logging and timer bugs in the first worker draft (task 6)
+
+- **What happened:** the first draft logged errors with `JSON.stringify`, which prints `{}` for an `Error`
+  (no enumerable fields), and the poll loop's `sleep()` added an `abort` listener on every iteration without
+  removing it, so a long-running worker would pile up listeners.
+- **How it was caught:** reading the draft before running it.
+- **Fix:** a JSON replacer that serializes `Error` as `{ name, message }`; the abort listener is registered
+  with `{ once: true }` and removed when the timer fires.
+
 ## 4. Changed by hand
 
 _(filled in as the work progresses)_
