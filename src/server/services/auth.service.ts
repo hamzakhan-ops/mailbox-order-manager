@@ -31,32 +31,46 @@ export function createAuthService(deps: AuthServiceDeps) {
   const getDummyHash = () => (dummyHash ??= bcrypt.hash("timing-equalizer", 12));
 
   return {
-    async login(input: LoginInput, ctx: { ip: string }): Promise<LoginResult> {
+    /**
+     * @param ctx.previousToken the session cookie sent with the login request, if any. It is
+     *   revoked on success so re-logging in (e.g. as another user) never leaves a live session behind.
+     */
+    async login(
+      input: LoginInput,
+      ctx: { ip: string; previousToken?: string },
+    ): Promise<LoginResult> {
       const accountKey = `${ctx.ip}|${input.email}`;
       const nowMs = deps.now().getTime();
-      const wait = Math.max(
-        deps.accountLimiter.retryAfter(accountKey, nowMs),
-        deps.ipLimiter.retryAfter(ctx.ip, nowMs),
-      );
-      if (wait > 0) throw new RateLimitedError(wait);
+
+      // Every attempt is counted *before* the first await and refunded on success. Checking
+      // here and recording the failure after the ~250 ms bcrypt compare would let a burst of
+      // parallel guesses all pass the check (found in the review pass, see AI_WORKLOG §3.5).
+      const accountWait = deps.accountLimiter.tryAcquire(accountKey, nowMs);
+      if (accountWait > 0) throw new RateLimitedError(accountWait);
+      const ipWait = deps.ipLimiter.tryAcquire(ctx.ip, nowMs);
+      if (ipWait > 0) {
+        deps.accountLimiter.release(accountKey);
+        throw new RateLimitedError(ipWait);
+      }
 
       const user = await userRepo.findByEmail(input.email);
       const passwordOk = await bcrypt.compare(
         input.password,
         user?.passwordHash ?? (await getDummyHash()),
       );
-      if (!user || !passwordOk) {
-        deps.accountLimiter.recordFailure(accountKey, nowMs);
-        deps.ipLimiter.recordFailure(ctx.ip, nowMs);
-        throw new InvalidCredentialsError();
-      }
+      if (!user || !passwordOk) throw new InvalidCredentialsError(); // attempt stays counted
+
       deps.accountLimiter.reset(accountKey);
+      deps.ipLimiter.release(ctx.ip); // a shared office IP isn't locked out by successful logins
 
       const now = deps.now();
       const token = generateSessionToken();
       const expiresAt = new Date(now.getTime() + getEnv().SESSION_TTL_HOURS * 3_600_000);
       await sessionRepo.deleteExpired(now); // opportunistic cleanup, indexed on expires_at
       await sessionRepo.create({ tokenHash: hashSessionToken(token), userId: user.id, expiresAt });
+      if (ctx.previousToken) {
+        await sessionRepo.deleteByTokenHash(hashSessionToken(ctx.previousToken));
+      }
 
       return {
         token,
