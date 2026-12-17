@@ -165,6 +165,23 @@ export const orderRepo = {
     return { items, total };
   },
 
+  /** Number of orders per status, optionally for one provider (admin console tabs). */
+  async countByStatus(provider?: Provider): Promise<Record<OrderStatus, number>> {
+    const rows = await getDb().order.groupBy({
+      by: ["status"],
+      where: provider ? { provider } : {},
+      _count: { _all: true },
+    });
+    const counts: Record<OrderStatus, number> = {
+      PENDING: 0,
+      PROVISIONING: 0,
+      ACTIVE: 0,
+      FAILED: 0,
+    };
+    for (const row of rows) counts[row.status] = row._count._all;
+    return counts;
+  },
+
   /** Locks the order row for the rest of the transaction and returns its status. */
   async lockStatus(id: string, tx: Tx): Promise<OrderStatus | null> {
     const rows = await tx.$queryRaw<{ status: OrderStatus }[]>`
