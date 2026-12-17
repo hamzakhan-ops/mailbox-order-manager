@@ -42,6 +42,7 @@ retry failed orders. Next.js App Router + strict TypeScript + PostgreSQL (Prisma
 - Tests: unit tests in `tests/unit`, DB tests in `tests/integration` (real Postgres, `DATABASE_URL_TEST`).
 - Commits: small and conventional (`feat:`, `fix:`, `chore:`, `test:`, `docs:`). One branch + PR per task.
 - Never commit `.env` or the task PDF.
+- Pin exact versions for code generators (`prisma`, `@prisma/*`) and check `npm ls` after installing.
 
 ## Review checklist before each PR
 
