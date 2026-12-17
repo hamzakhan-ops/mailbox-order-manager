@@ -23,7 +23,9 @@
     "db:seed": "prisma db seed",
     "db:reset": "prisma migrate reset --force",
     "db:setup": "prisma migrate deploy && prisma db seed",
-    "worker": "tsx worker/index.ts"
+    "worker": "tsx worker/index.ts",
+    "qa:smoke": "node scripts/qa-smoke.mjs",
+    "qa:two-workers": "node scripts/qa-two-workers.mjs"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
