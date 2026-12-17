@@ -11,6 +11,7 @@ everything and retry failed orders. Each order moves through a strict, audited s
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): patterns, where each one lives, why it was chosen, and the rejected alternatives
 - [docs/AI_WORKLOG.md](docs/AI_WORKLOG.md): how the project was built with Claude Code
+- [docs/QA.md](docs/QA.md): test layers, the last full QA run, a manual UI checklist and the demo script
 - [CLAUDE.md](CLAUDE.md): rules Claude Code follows in this repo
 
 ---
@@ -18,22 +19,31 @@ everything and retry failed orders. Each order moves through a strict, audited s
 ## Quick start (about 5 minutes)
 
 **Prerequisites:** Node.js ≥ 22.12 (tested on 24), npm, Docker Desktop. Port 5432 must be free.
+(Without Docker, any PostgreSQL 16 works if it has the user, password and two databases listed in
+`.env.example`.)
 
 ```bash
+# 1. Setup
 git clone https://github.com/hamzakhan-ops/mailbox-order-manager.git
 cd mailbox-order-manager
-
 cp .env.example .env            # PowerShell: Copy-Item .env.example .env
 docker compose up -d            # Postgres 16 + an empty test database
-npm ci                          # also runs `prisma generate`
-npm run db:setup                # apply migrations + seed demo data
+npm ci                          # installs dependencies and runs `prisma generate`
+
+# 2. Migrations
+npm run db:migrate              # prisma migrate deploy
+
+# 3. Seed
+npm run db:seed                 # 1 admin, 2 customers, 14 sample orders (safe to run again)
 ```
 
-Then start the app and the worker in **two terminals**:
+`npm run db:setup` runs steps 2 and 3 together.
+
+**4. Start the app and the worker** in two terminals:
 
 ```bash
-npm run dev       # http://localhost:3000
-npm run worker    # background provisioning worker
+npm run dev       # terminal 1 → http://localhost:3000
+npm run worker    # terminal 2 → background provisioning worker
 ```
 
 Without a running worker, new orders stay `PENDING`. You can start more than one worker; they never
@@ -93,6 +103,18 @@ npm run lint
 
 Integration tests refuse to run unless the database name contains `test`, so they can never truncate your
 development data.
+
+### Live QA against the running app
+
+With `npm run dev` and `npm run worker` running:
+
+```bash
+npm run qa:smoke         # 40 end-to-end HTTP checks: auth, validation, idempotency, isolation, CSRF, worker, admin retry
+npm run qa:two-workers   # start a 2nd `npm run worker` first: 12 orders, each claimed exactly once
+```
+
+Results of the last full run, and a manual click-through checklist for every screen, are in
+[docs/QA.md](docs/QA.md).
 
 ---
 
@@ -166,7 +188,41 @@ Everything is in `.env` (see [.env.example](.env.example)), validated with zod a
 - **Retry is manual** (admin only). There is no automatic backoff, and no order cancellation.
 - **No sign-up or user management.** Users come from the seed.
 - **The audit log stores the actor**, but there is no separate security log for logins.
-- **No browser E2E tests.** The UI was checked by hand; the business rules are covered by unit and integration tests.
+- **No browser E2E tests** (Playwright). The business rules are covered by unit and integration tests and by
+  the live HTTP checks in `npm run qa:smoke`. Every page was also checked for correct role access and
+  CSP nonces. The screens themselves are covered by the manual checklist in [docs/QA.md](docs/QA.md).
 - **Migrations were written for PostgreSQL** (CHECK constraints, trigger, `SKIP LOCKED`) and are not portable to other databases.
 - If Postgres already had a data volume from an older setup, the test database might not exist. Run
   `docker compose down -v && docker compose up -d` to recreate it.
+
+## Unfinished
+
+All features in the brief are implemented, and the brief's priority list (order creation and state
+machine → provider and worker → admin list with retry and audit log → customer views → tests) was built
+in that order. Still open:
+
+- **Demo video.** The link at the top is a placeholder. The recording script is in [docs/QA.md §4](docs/QA.md#4-demo-video-script-23-min).
+- **Browser E2E tests** (see Known limitations).
+- **The `docker compose` path was not run on the development machine,** which had no Docker. It is
+  exercised in CI with the same `postgres:16` image, and the full QA run used a local PostgreSQL 16 with
+  identical settings.
+
+---
+
+## Brief → where it is
+
+| Requirement in the brief                                          | Where                                                                                                 |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Login, two roles (customer sees own, admin sees all)              | `src/server/services/auth.service.ts`, scoping in `order.service.ts`                                  |
+| Create order (domain, google/microsoft, 1–50), idempotent         | `order.schema.ts`, `createOrder` + unique `(user_id, idempotency_key)`                                |
+| Status flow, retry `FAILED → PENDING`, invalid rejected           | `src/server/domain/order-state-machine.ts`, `orderRepo.transition`                                    |
+| Every transition audited                                          | `order_audit_logs`, written in the same transaction as the transition (append-only trigger)           |
+| Worker + provider abstraction (mocks, latency, ~20% fail)         | `src/server/providers/*`, `src/server/worker/*`, `worker/index.ts`                                    |
+| Running the worker twice never processes an order twice           | `FOR UPDATE SKIP LOCKED` + lease in `worker.repo.ts`; tested in `worker.test.ts` and `qa:two-workers` |
+| Screens: customer list, create, detail with mailboxes + audit     | `src/app/(app)/orders/**`                                                                             |
+| Admin list with status/provider filters, pagination, retry        | `src/app/(app)/admin/orders/**`                                                                       |
+| zod validation, consistent error responses                        | `src/server/validation/*`, `src/server/http/route.ts`                                                 |
+| Strict TS, Prisma, migrations, seed, docker-compose, .env.example | `tsconfig.json`, `prisma/`, `docker-compose.yml`, `.env.example`                                      |
+| Layered code                                                      | `src/app` → `services` → `repositories` (enforced by ESLint)                                          |
+| State-machine unit tests, order-creation integration test         | `tests/unit/order-state-machine.test.ts`, `tests/integration/order.service.test.ts`                   |
+| ARCHITECTURE.md, CLAUDE.md, AI_WORKLOG.md                         | `docs/ARCHITECTURE.md`, `CLAUDE.md`, `docs/AI_WORKLOG.md`                                             |
