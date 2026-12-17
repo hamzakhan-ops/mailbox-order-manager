@@ -29,7 +29,8 @@ const eslintConfig = defineConfig([
             {
               regex: "^@/generated/prisma/client$",
               allowTypeImports: true,
-              message: "Import enums from @/generated/prisma/enums; only repositories use the client.",
+              message:
+                "Import enums from @/generated/prisma/enums; only repositories use the client.",
             },
           ],
         },
