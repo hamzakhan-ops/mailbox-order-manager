@@ -91,6 +91,21 @@ _Only real incidents from this session._
 - **Fix:** a JSON replacer that serializes `Error` as `{ name, message }`; the abort listener is registered
   with `{ once: true }` and removed when the timer fires.
 
+### 3.5 Login rate limiter raced against its own `await` (task 3, found in task 11)
+
+- **What happened:** `login()` checked the limiter, then awaited the user lookup and a cost-12 bcrypt
+  compare (~250 ms), and only then recorded the failure. A burst of parallel requests all passed the
+  check before any failure was counted, so "5 attempts per 15 min" did not hold for the first burst.
+  The sequential test passed, because the bug only shows up under concurrency.
+- **How it was caught:** the review pass (§6). A separate reviewer agent was given the code and a list of
+  risk areas, but not my conclusions, so its read wasn't anchored on how I thought the code worked.
+- **Fix:** the limiter's API became `tryAcquire` (check and reserve in one synchronous step, before the
+  first `await`), plus `release` to refund successful logins. Without the refund, a shared office IP would
+  lock itself out after 50 _successful_ logins. New integration test: 10 parallel guesses against a limit
+  of 3 → exactly 3 reach bcrypt and 7 are rate-limited.
+- **Lesson:** a check-then-act split across an `await` is a race even in single-threaded Node. It is the
+  same bug class the order code already avoids with unique indexes and compare-and-set.
+
 ## 4. Changed by hand
 
 What a human decided or changed, as opposed to what Claude generated:
@@ -128,3 +143,32 @@ Times come from commit timestamps (each phase ends at its last commit or merge),
 
 ¹ Includes a pause waiting on the hand-written transition table decision and the attribution
 history rewrite (§2, prompt 4).
+
+## 6. Review pass
+
+After the features were merged, the whole repo was reviewed by a separate Claude Code reviewer agent. Its
+brief listed the risk areas and pointed it at CLAUDE.md:
+
+- tenant isolation and admin access;
+- session, CSRF and CSP;
+- idempotency, compare-and-set and the worker lease;
+- error leakage;
+- architecture rules.
+
+It was told to report only verified, concrete failure scenarios.
+
+| Finding                                                         | Verdict                                           | Action                                         |
+| --------------------------------------------------------------- | ------------------------------------------------- | ---------------------------------------------- |
+| Parallel login requests bypass the rate limiter                 | Confirmed by reading the code + a new test        | Fixed (§3.5)                                   |
+| Logging in again leaves the previous session valid until expiry | Not exploitable (no pre-auth session), but untidy | Fixed: `login` revokes the session it replaces |
+
+Areas the reviewer checked and found correct:
+
+- customer queries are always scoped by `userId`, and a foreign order returns 404;
+- every admin use case checks the role in the service;
+- DTOs never expose the request hash, lease or password hash;
+- there is no open redirect after login;
+- the CSRF Origin check runs on every mutation;
+- there are no direct `status` writes outside the state machine;
+- the worker claim, lease and finalize steps are guarded;
+- Prisma is imported only in repositories.
