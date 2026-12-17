@@ -202,6 +202,12 @@ export async function listOrders(actor: Actor, rawQuery: unknown): Promise<Page<
   };
 }
 
+/** The admin console list: every customer's orders. Customers get Forbidden. */
+export async function listAllOrders(actor: Actor, rawQuery: unknown): Promise<Page<OrderSummary>> {
+  assertAdmin(actor);
+  return listOrders(actor, rawQuery);
+}
+
 /** A customer asking for someone else's order gets NotFound, never Forbidden. */
 export async function getOrder(actor: Actor, rawId: string): Promise<OrderDetail> {
   const id = parseOrderId(rawId);
