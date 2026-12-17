@@ -75,7 +75,8 @@ describe("worker (integration)", () => {
     const result = await processor("w1").processNext();
 
     expect(result).toMatchObject({ kind: "done", orderId: id, outcome: { status: "ACTIVE" } });
-    expect(google.calls.map((c) => c.address)).toEqual([
+    // Calls run concurrently (mailboxConcurrency 3), so compare as a set, not by order.
+    expect(google.calls.map((c) => c.address).sort()).toEqual([
       "mailbox-01@acme.com",
       "mailbox-02@acme.com",
       "mailbox-03@acme.com",
